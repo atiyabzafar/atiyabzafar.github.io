@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drift null model explorer</title>
+<style>
+:root{
+  --bg:#ffffff; --panel:#f7f7f5; --ink:#15150f; --mid:#5f5e5a; --faint:#a9a8a2;
+  --line:#e0dfda; --blue:#0072B2; --orange:#E69F00; --green:#009E73;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#17171a; --panel:#212126; --ink:#eceae4; --mid:#a3a29c; --faint:#6b6a66;
+         --line:#33333b; --blue:#4fa3dd; --orange:#f0b429; --green:#2bbf96; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:14px/1.6 system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+header{padding:28px 28px 16px;border-bottom:1px solid var(--line)}
+h1{margin:0 0 6px;font-size:21px;font-weight:600;letter-spacing:-0.01em}
+header p{margin:0;color:var(--mid);max-width:68ch;font-size:13.5px}
+.wrap{display:grid;grid-template-columns:300px 1fr;gap:0;align-items:start}
+@media (max-width:900px){.wrap{grid-template-columns:1fr}}
+aside{padding:20px 22px;border-right:1px solid var(--line);position:sticky;top:0}
+@media (max-width:900px){aside{position:static;border-right:0;border-bottom:1px solid var(--line)}}
+main{padding:20px 24px;min-width:0}
+h2{font-size:11px;font-weight:600;letter-spacing:0.09em;text-transform:uppercase;
+  color:var(--faint);margin:20px 0 10px}
+aside h2:first-child{margin-top:0}
+.ctl{margin-bottom:13px}
+.ctl label{display:flex;justify-content:space-between;align-items:baseline;gap:8px;
+  font-size:12.5px;color:var(--mid);margin-bottom:3px}
+.ctl .val{font-family:var(--mono);font-size:12.5px;color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--blue);margin:0;height:18px}
+.derived{background:var(--panel);border:1px solid var(--line);border-radius:8px;
+  padding:10px 12px;font-size:12.5px;color:var(--mid)}
+.derived div{display:flex;justify-content:space-between;gap:10px;padding:1.5px 0}
+.derived b{font-family:var(--mono);font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+.btns{display:flex;gap:8px;margin:16px 0 0}
+button{font:inherit;font-size:13px;padding:8px 14px;border-radius:7px;cursor:pointer;
+  border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+button.go{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:500;flex:1}
+button:disabled{opacity:.45;cursor:default}
+button:not(:disabled):hover{border-color:var(--mid)}
+.bar{height:3px;background:var(--line);border-radius:2px;margin-top:12px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--blue);transition:width .1s linear}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media (max-width:760px){.charts{grid-template-columns:1fr}}
+figure{margin:0}
+figcaption{font-size:12px;color:var(--mid);margin:0 0 6px}
+canvas{width:100%;height:230px;display:block}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:10px;margin-top:22px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 11px}
+.card .k{font-size:11px;color:var(--mid);line-height:1.35}
+.card .v{font-family:var(--mono);font-size:17px;font-variant-numeric:tabular-nums;margin-top:2px}
+.card .s{font-size:10.5px;color:var(--faint);font-family:var(--mono)}
+.note{margin-top:22px;padding-top:16px;border-top:1px solid var(--line);
+  font-size:12.5px;color:var(--mid);max-width:76ch}
+.note p{margin:0 0 9px}
+.note code{font-family:var(--mono);font-size:12px;background:var(--panel);
+  padding:1px 4px;border-radius:3px}
+.legend{display:flex;gap:14px;font-size:11.5px;color:var(--mid);margin-bottom:4px}
+.legend i{display:inline-block;width:14px;height:2px;vertical-align:middle;margin-right:4px}
+.idle{color:var(--faint);font-style:italic}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>Drift null model explorer</h1>
+  <p>Agents learn about a changing world on their own: no network, no messages, no testing. Each period an agent may store one constraint drawn at random from the current set, then greedily adjusts the two variables that constraint touches. Constraints retire over time, and nothing tells the agent — its belief simply goes stale and keeps steering its choices until memory evicts it.</p>
+</header>
+
+<div class="wrap">
+<aside>
+  <h2>Population</h2>
+  <div class="ctl"><label>Agents, N <span class="val" id="vN">100</span></label>
+    <input type="range" id="N" min="10" max="1000" step="10" value="100"></div>
+  <div class="ctl"><label>Memory, beliefs held <span class="val" id="vcap">25</span></label>
+    <input type="range" id="cap" min="5" max="120" step="5" value="25"></div>
+  <div class="ctl"><label>Acquisition rate, per period <span class="val" id="vacq">0.25</span></label>
+    <input type="range" id="acq" min="2" max="100" step="1" value="25"></div>
+
+  <h2>Environment</h2>
+  <div class="ctl"><label>Variables, K <span class="val" id="vK">30</span></label>
+    <input type="range" id="K" min="10" max="60" step="2" value="30"></div>
+  <div class="ctl"><label>Density, &alpha; <span class="val" id="valpha">2.0</span></label>
+    <input type="range" id="alpha" min="5" max="40" step="1" value="20"></div>
+  <div class="ctl"><label>Periods per retirement, &tau; <span class="val" id="vtau">1</span></label>
+    <input type="range" id="tau" min="1" max="20" step="1" value="1"></div>
+
+  <h2>Run</h2>
+  <div class="ctl"><label>Periods <span class="val" id="vT">1500</span></label>
+    <input type="range" id="T" min="300" max="5000" step="100" value="1500"></div>
+  <div class="ctl"><label>Measure after period <span class="val" id="vburn">1000</span></label>
+    <input type="range" id="burn" min="100" max="4000" step="100" value="1000"></div>
+  <div class="ctl"><label>Seed <span class="val" id="vseed">1</span></label>
+    <input type="range" id="seed" min="1" max="60" step="1" value="1"></div>
+
+  <h2>Derived</h2>
+  <div class="derived">
+    <div><span>Constraints, M = &alpha;K</span><b id="dM">60</b></div>
+    <div><span>Belief lifetime, L</span><b id="dL">100</b></div>
+    <div><span>Constraint lifetime, M&tau;</span><b id="dC">60</b></div>
+    <div><span>Stale share, formula</span><b id="dS">0.51</b></div>
+  </div>
+
+  <div class="btns">
+    <button class="go" id="run">Run</button>
+    <button id="preset">Paper setting</button>
+  </div>
+  <div class="bar"><i id="prog"></i></div>
+</aside>
+
+<main>
+  <div class="charts">
+    <figure>
+      <figcaption>Violations over time, averaged over agents</figcaption>
+      <div class="legend">
+        <span><i style="background:var(--blue)"></i>population mean</span>
+        <span><i style="background:var(--orange)"></i>best agent</span>
+        <span style="color:var(--faint)">shaded: before measurement starts</span>
+      </div>
+      <canvas id="ts"></canvas>
+    </figure>
+    <figure>
+      <figcaption>Distribution of violations across agents</figcaption>
+      <div class="legend">
+        <span><i style="background:var(--blue)"></i>measured</span>
+        <span><i style="background:var(--ink)"></i>normal, same mean and s.d.</span>
+      </div>
+      <canvas id="hist"></canvas>
+    </figure>
+  </div>
+
+  <div class="stats" id="stats"></div>
+
+  <div class="note">
+    <p><b>How a period runs.</b> Each agent, with probability equal to the acquisition rate, picks one constraint uniformly at random from the current set and stores it as a belief — so beliefs are always true when acquired. Memory is first-in-first-out, so the oldest belief is dropped when it overflows. The agent then takes the two variables of the new constraint in random order and flips each one if that strictly lowers the number of violated constraints <i>it believes in</i>. Once every &tau; periods one constraint retires and a fresh one replaces it. Violations are scored against the true constraint set, which no agent ever sees.</p>
+    <p><b>Why the stale share is not a parameter.</b> A belief sits in memory for about <code>L = memory / acquisition rate</code> periods, and a constraint lives about <code>M&tau;</code> periods. The share of beliefs that have gone stale follows     <code>1 &minus; (M&tau;/L)[1 &minus; (1 &minus; 1/M&tau;)^L]</code>, shown in the sidebar as a prediction you can check against the measured value below. It assumes every draw lands on a constraint the agent does not already hold, so it drifts low once memory approaches M and most draws are wasted — one reason to watch both numbers rather than trusting the formula alone.</p>
+    <p><b>The predicted best agent</b> is the population mean minus z<sub>N</sub> standard deviations, where z<sub>N</sub> is the expected smallest of N draws from a normal. If the measured best tracks it, the top performer is the tail of the distribution rather than a distinct kind of agent.</p>
+    <p><b>For comparison</b>, the full agent-based model with communication, at N = 100, K = 30 and &alpha; = 2, gives a mean of 28.6 to 29.8 violations, a spread of 3.45 to 3.82, a best agent at 19.9 to 20.2, 11 to 14 current and about 11 stale beliefs, and a 0.69 share of choices set to 1. The exhaustive optimum for 60 constraints over 30 variables averages 15.</p>
+  </div>
+</main>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+
+/* ---------------------------------------------------------------- utilities */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);
+  t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+function probit(p){ // Acklam's inverse normal CDF
+  const a=[-3.969683028665376e1,2.209460984245205e2,-2.759285104469687e2,1.38357751867269e2,-3.066479806614716e1,2.506628277459239],
+        b=[-5.447609879822406e1,1.615858368580409e2,-1.556989798598866e2,6.680131188771972e1,-1.328068155288572e1],
+        c=[-7.784894002430293e-3,-3.223964580411365e-1,-2.400758277161838,-2.549732539343734,4.374664141464968,2.938163982698783],
+        d=[7.784695709041462e-3,3.224671290700398e-1,2.445134137142996,3.754408661907416];
+  const lo=0.02425; let q,r;
+  if(p<lo){q=Math.sqrt(-2*Math.log(p));
+    return(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);}
+  if(p<=1-lo){q=p-0.5;r=q*q;
+    return(((((a[0]*r+a[1])*r+a[2])*r+a[3])*r+a[4])*r+a[5])*q/(((((b[0]*r+b[1])*r+b[2])*r+b[3])*r+b[4])*r+1);}
+  q=Math.sqrt(-2*Math.log(1-p));
+  return-(((((c[0]*q+c[1])*q+c[2])*q+c[3])*q+c[4])*q+c[5])/((((d[0]*q+d[1])*q+d[2])*q+d[3])*q+1);
+}
+const zMin = n => probit((n-0.375)/(n+0.25));               // expected smallest of n normals
+const staleFormula = (L,Me) => L<=0?0:1-(Me/L)*(1-Math.pow(1-1/Me,L));
+
+/* ---------------------------------------------------------------- the model */
+class Drift{
+  constructor(p){
+    Object.assign(this,p);
+    this.rng=mulberry32(p.seed*7919+17);
+    this.C=[];this.inC=new Map();
+    for(let i=0;i<this.M;i++){const c=this.clause();this.C.push(c);this.bump(c.id,1);}
+    this.x=[];this.order=[];this.held=[];this.byvar=[];
+    for(let i=0;i<this.N;i++){
+      const xi=new Uint8Array(this.K);
+      for(let j=0;j<this.K;j++) xi[j]=this.rng()<0.5?0:1;
+      this.x.push(xi);this.order.push([]);this.held.push(new Set());
+      const bv=[];for(let j=0;j<this.K;j++) bv.push([]);
+      this.byvar.push(bv);
+    }
+    this.t=0;
+  }
+  clause(){
+    const K=this.K;let a=(this.rng()*K)|0,b=(this.rng()*K)|0;
+    while(b===a) b=(this.rng()*K)|0;
+    if(a>b){const z=a;a=b;b=z;}
+    const op=this.rng()<0.5?0:1;
+    return{op,a,b,id:op*K*K+a*K+b};
+  }
+  bump(id,d){const v=(this.inC.get(id)||0)+d; if(v<=0) this.inC.delete(id); else this.inC.set(id,v);}
+  add(i,c){
+    this.order[i].push(c);this.held[i].add(c.id);
+    this.byvar[i][c.a].push(c);this.byvar[i][c.b].push(c);
+    if(this.order[i].length>this.cap){
+      const o=this.order[i].shift();this.held[i].delete(o.id);
+      for(const j of[o.a,o.b]){const L=this.byvar[i][j],k=L.indexOf(o);if(k>=0)L.splice(k,1);}
+    }
+  }
+  repair(i,j){
+    const bv=this.byvar[i][j];if(!bv.length)return;
+    const xi=this.x[i];let before=0,after=0;
+    for(let k=0;k<bv.length;k++){const c=bv[k];
+      before+=c.op===0?(xi[c.a]&&xi[c.b]?0:1):(xi[c.a]===xi[c.b]?1:0);}
+    xi[j]^=1;
+    for(let k=0;k<bv.length;k++){const c=bv[k];
+      after+=c.op===0?(xi[c.a]&&xi[c.b]?0:1):(xi[c.a]===xi[c.b]?1:0);}
+    if(after>=before) xi[j]^=1;
+  }
+  step(){
+    const rng=this.rng;
+    for(let i=0;i<this.N;i++){
+      if(rng()<this.acq){
+        const c=this.C[(rng()*this.M)|0];
+        if(!this.held[i].has(c.id)){
+          this.add(i,c);
+          if(rng()<0.5){this.repair(i,c.a);this.repair(i,c.b);}
+          else{this.repair(i,c.b);this.repair(i,c.a);}
+        }
+      }
+    }
+    this.t++;
+    if(this.t%this.tau===0){
+      const u=(rng()*this.M)|0,old=this.C[u],nw=this.clause();
+      this.C[u]=nw;this.bump(old.id,-1);this.bump(nw.id,1);
+    }
+  }
+  measure(){
+    const N=this.N,C=this.C,M=this.M;
+    const V=new Float64Array(N);let Tsum=0,Bsum=0,Psum=0;
+    for(let i=0;i<N;i++){
+      const xi=this.x[i];let v=0;
+      for(let k=0;k<M;k++){const c=C[k];
+        v+=c.op===0?(xi[c.a]&&xi[c.b]?0:1):(xi[c.a]===xi[c.b]?1:0);}
+      V[i]=v;
+      let t=0;for(const id of this.held[i]) if(this.inC.has(id)) t++;
+      Tsum+=t;Bsum+=this.held[i].size;
+      let s=0;for(let j=0;j<this.K;j++) s+=xi[j];Psum+=s/this.K;
+    }
+    return{V,T:Tsum/N,B:Bsum/N,p:Psum/N};
+  }
+}
+
+/* ---------------------------------------------------------------- accumulator */
+class Acc{
+  constructor(M){this.M=M;this.hist=new Float64Array(M+1);this.n=0;
+    this.s1=0;this.s2=0;this.s3=0;this.s4=0;this.minSum=0;this.varSum=0;this.samples=0;
+    this.T=0;this.B=0;this.p=0;}
+  push(V,T,B,p){
+    let mn=Infinity,s=0,ss=0;
+    for(let i=0;i<V.length;i++){const v=V[i];
+      if(v<mn)mn=v; s+=v; ss+=v*v;
+      if(v>=0&&v<=this.M) this.hist[v|0]++;
+      this.s1+=v;this.s2+=v*v;this.s3+=v*v*v;this.s4+=v*v*v*v;this.n++;}
+    const k=V.length,mean=s/k;
+    this.varSum+=k>1?(ss-k*mean*mean)/(k-1):0;
+    this.minSum+=mn;this.samples++;
+    this.T+=T;this.B+=B;this.p+=p;
+  }
+  stats(){
+    const n=this.n,m=this.s1/n;
+    const v=this.s2/n-m*m, sd=Math.sqrt(Math.max(v,1e-12));
+    const m3=this.s3/n-3*m*this.s2/n+2*m*m*m;
+    const m4=this.s4/n-4*m*this.s3/n+6*m*m*this.s2/n-3*m*m*m*m;
+    return{mean:m,sd,skew:m3/(sd**3),kurt:m4/(sd**4)-3,
+      best:this.minSum/this.samples,within:Math.sqrt(this.varSum/this.samples),
+      T:this.T/this.samples,B:this.B/this.samples,p:this.p/this.samples,hist:this.hist,n};
+  }
+}
+
+/* ---------------------------------------------------------------- charts */
+function fit(cv){
+  const r=window.devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;
+  cv.width=w*r;cv.height=h*r;const g=cv.getContext("2d");
+  g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);return{g,w,h};
+}
+const css = k => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
+
+function axes(g,w,h,pad,xr,yr,xlab,ylab,xticks,yticks,yfmt){
+  yfmt=yfmt||String;
+  const ink=css("--ink"),faint=css("--faint"),line=css("--line");
+  g.strokeStyle=line;g.lineWidth=1;g.beginPath();
+  g.moveTo(pad.l,pad.t);g.lineTo(pad.l,h-pad.b);g.lineTo(w-pad.r,h-pad.b);g.stroke();
+  g.fillStyle=faint;g.font="10px system-ui";g.textAlign="center";g.textBaseline="top";
+  for(const t of xticks){const X=pad.l+(t-xr[0])/(xr[1]-xr[0])*(w-pad.l-pad.r);
+    if(X<pad.l-1||X>w-pad.r+1)continue;
+    g.beginPath();g.moveTo(X,h-pad.b);g.lineTo(X,h-pad.b+3);g.stroke();
+    g.fillText(String(t),X,h-pad.b+5);}
+  g.textAlign="right";g.textBaseline="middle";
+  for(const t of yticks){const Y=h-pad.b-(t-yr[0])/(yr[1]-yr[0])*(h-pad.t-pad.b);
+    if(Y<pad.t-1||Y>h-pad.b+1)continue;
+    g.beginPath();g.moveTo(pad.l-3,Y);g.lineTo(pad.l,Y);g.stroke();
+    g.fillText(yfmt(t),pad.l-5,Y);}
+  g.fillStyle=ink;g.textAlign="center";g.textBaseline="bottom";
+  g.fillText(xlab,(pad.l+w-pad.r)/2,h-1);
+  g.save();g.translate(9,(pad.t+h-pad.b)/2);g.rotate(-Math.PI/2);
+  g.textBaseline="top";g.fillText(ylab,0,0);g.restore();
+}
+function ticks(lo,hi,n){
+  const raw=(hi-lo)/n,mag=Math.pow(10,Math.floor(Math.log10(raw))),norm=raw/mag;
+  const s=(norm<1.5?1:norm<3?2:norm<7?5:10)*mag;
+  const out=[];for(let t=Math.ceil(lo/s)*s;t<=hi+1e-9;t+=s) out.push(+t.toFixed(6));
+  return out;
+}
+
+function drawTS(series,burn,Tmax){
+  const cv=$("ts"),{g,w,h}=fit(cv),pad={l:38,r:24,t:8,b:30};
+  if(!series.t.length){g.fillStyle=css("--faint");g.font="12px system-ui";g.textAlign="center";
+    g.fillText("press Run",w/2,h/2);return;}
+  let lo=Infinity,hi=-Infinity;
+  for(const a of[series.mean,series.min])for(const v of a){if(v<lo)lo=v;if(v>hi)hi=v;}
+  const padv=Math.max(1,(hi-lo)*0.12);lo=Math.max(0,Math.floor(lo-padv));hi=Math.ceil(hi+padv);
+  const xr=[0,Tmax],yr=[lo,hi];
+  const X=t=>pad.l+(t-xr[0])/(xr[1]-xr[0])*(w-pad.l-pad.r);
+  const Y=v=>h-pad.b-(v-yr[0])/(yr[1]-yr[0])*(h-pad.t-pad.b);
+  g.fillStyle=css("--panel");g.fillRect(pad.l,pad.t,Math.max(0,X(burn)-pad.l),h-pad.t-pad.b);
+  axes(g,w,h,pad,xr,yr,"Period","Violations",ticks(0,Tmax,5),ticks(lo,hi,5));
+  for(const[arr,col]of[[series.mean,css("--blue")],[series.min,css("--orange")]]){
+    g.strokeStyle=col;g.lineWidth=1.5;g.beginPath();
+    for(let i=0;i<arr.length;i++){const px=X(series.t[i]),py=Y(arr[i]);
+      i?g.lineTo(px,py):g.moveTo(px,py);}
+    g.stroke();
+  }
+}
+
+function drawHist(st,M){
+  const cv=$("hist"),{g,w,h}=fit(cv),pad={l:40,r:16,t:8,b:30};
+  if(!st){g.fillStyle=css("--faint");g.font="12px system-ui";g.textAlign="center";
+    g.fillText("press Run",w/2,h/2);return;}
+  const H=st.hist;let a=0,b=M;
+  while(a<M&&H[a]===0)a++;while(b>0&&H[b]===0)b--;
+  a=Math.max(0,a-1);b=Math.min(M,b+1);
+  let peak=0;for(let i=a;i<=b;i++) peak=Math.max(peak,H[i]/st.n);
+  const yr=[0,peak*1.12],xr=[a,b+1];
+  const X=v=>pad.l+(v-xr[0])/(xr[1]-xr[0])*(w-pad.l-pad.r);
+  const Y=v=>h-pad.b-(v-yr[0])/(yr[1]-yr[0])*(h-pad.t-pad.b);
+  axes(g,w,h,pad,xr,yr,"Violations of an agent","Share of agents",
+       ticks(a,b,6),ticks(0,yr[1],4),v=>(100*v).toFixed(0)+"%");
+  g.fillStyle=css("--blue");g.globalAlpha=0.3;
+  for(let i=a;i<=b;i++){const y=H[i]/st.n;if(!y)continue;
+    g.fillRect(X(i),Y(y),Math.max(1,X(i+1)-X(i)-0.6),Y(0)-Y(y));}
+  g.globalAlpha=1;
+  g.strokeStyle=css("--ink");g.lineWidth=1.2;g.setLineDash([3,2]);g.beginPath();
+  for(let i=0;i<=240;i++){
+    const v=a+(b+1-a)*i/240;
+    const d=Math.exp(-0.5*((v-st.mean)/st.sd)**2)/(st.sd*Math.sqrt(2*Math.PI));
+    const px=X(v+0.5),py=Y(d);i?g.lineTo(px,py):g.moveTo(px,py);}
+  g.stroke();g.setLineDash([]);
+  g.fillStyle=css("--orange");g.beginPath();
+  g.moveTo(X(st.best+0.5),Y(0)-1);g.lineTo(X(st.best+0.5)-4,Y(0)-8);
+  g.lineTo(X(st.best+0.5)+4,Y(0)-8);g.closePath();g.fill();
+}
+
+/* ---------------------------------------------------------------- stats cards */
+function cards(st,P){
+  const L=P.cap/P.acq, Me=P.M*P.tau;
+  const pred=st.mean-zMin(P.N)*st.within;
+  const stale=st.B>0?(st.B-st.T)/st.B:0;
+  const rows=[
+    ["Mean violations",st.mean.toFixed(2),`of ${P.M} constraints`],
+    ["Spread across agents",st.within.toFixed(2),"s.d. within a period"],
+    ["Best agent",st.best.toFixed(2),`predicted ${pred.toFixed(2)}`],
+    ["Skewness",(st.skew>=0?"+":"")+st.skew.toFixed(2),"0 if normal"],
+    ["Excess kurtosis",(st.kurt>=0?"+":"")+st.kurt.toFixed(2),"0 if normal"],
+    ["Current beliefs",st.T.toFixed(1),"still in the set"],
+    ["Stale beliefs",(st.B-st.T).toFixed(1),`of ${st.B.toFixed(1)} held`],
+    ["Stale share",stale.toFixed(3),`formula ${staleFormula(L,Me).toFixed(3)}`],
+    ["Choices set to 1",st.p.toFixed(3),"population mean"],
+  ];
+  $("stats").innerHTML=rows.map(([k,v,s])=>
+    `<div class="card"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${s}</div></div>`).join("");
+}
+
+/* ---------------------------------------------------------------- UI */
+const P={};
+function read(){
+  P.N=+$("N").value; P.cap=+$("cap").value; P.acq=+$("acq").value/100;
+  P.K=+$("K").value; P.alpha=+$("alpha").value/10; P.tau=+$("tau").value;
+  P.M=Math.round(P.alpha*P.K);
+  P.T=+$("T").value; P.burn=Math.min(+$("burn").value,P.T-100); P.seed=+$("seed").value;
+  $("vN").textContent=P.N; $("vcap").textContent=P.cap; $("vacq").textContent=P.acq.toFixed(2);
+  $("vK").textContent=P.K; $("valpha").textContent=P.alpha.toFixed(1); $("vtau").textContent=P.tau;
+  $("vT").textContent=P.T; $("vburn").textContent=P.burn; $("vseed").textContent=P.seed;
+  const L=P.cap/P.acq, Me=P.M*P.tau;
+  $("dM").textContent=P.M; $("dL").textContent=Math.round(L);
+  $("dC").textContent=Me; $("dS").textContent=staleFormula(L,Me).toFixed(2);
+}
+for(const id of["N","cap","acq","K","alpha","tau","T","burn","seed"])
+  $(id).addEventListener("input",read);
+$("preset").addEventListener("click",()=>{
+  $("N").value=100;$("cap").value=25;$("acq").value=25;$("K").value=30;
+  $("alpha").value=20;$("tau").value=1;$("T").value=1500;$("burn").value=1000;
+  read();run();
+});
+
+let busy=false,stop=false,last=null;
+function run(){
+  if(busy){stop=true;return;}
+  read();
+  busy=true;stop=false;$("run").textContent="Stop";
+  const m=new Drift(P),acc=new Acc(P.M);
+  const series={t:[],mean:[],min:[]};
+  const every=Math.max(1,Math.round(P.T/300)), sampleEvery=Math.max(1,Math.round((P.T-P.burn)/120));
+  let t=0;
+  (function chunk(){
+    const t0=performance.now();
+    while(t<P.T&&performance.now()-t0<22){
+      m.step();t++;
+      const measure=(t%every===0)||(t>P.burn&&(t-P.burn)%sampleEvery===0);
+      if(measure){
+        const r=m.measure();
+        let mn=Infinity,s=0;
+        for(let i=0;i<r.V.length;i++){s+=r.V[i];if(r.V[i]<mn)mn=r.V[i];}
+        if(t%every===0){series.t.push(t);series.mean.push(s/r.V.length);series.min.push(mn);}
+        if(t>P.burn&&(t-P.burn)%sampleEvery===0) acc.push(r.V,r.T,r.B,r.p);
+      }
+    }
+    $("prog").style.width=(100*t/P.T)+"%";
+    drawTS(series,P.burn,P.T);
+    if(acc.samples) {last=acc.stats();drawHist(last,P.M);cards(last,P);}
+    if(t<P.T&&!stop){requestAnimationFrame(chunk);return;}
+    busy=false;$("run").textContent="Run";
+    if(stop)$("prog").style.width="0%";
+  })();
+}
+$("run").addEventListener("click",run);
+
+read();drawTS({t:[],mean:[],min:[]},0,1500);drawHist(null,60);
+window.addEventListener("resize",()=>{if(last){drawHist(last,P.M);}});
+run();
+</script>
+</body>
+</html>
