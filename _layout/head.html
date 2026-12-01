@@ -36,6 +36,7 @@
   {{end}}
   <!-- PLOTLY -->
   {{if hasplotly}}
+  <script>window.PlotlyConfig = { MathJaxConfig: "local" };</script>
   <script src="/libs/plotly/plotly.min.js"></script> 
   <script>
 	const PlotlyJS_json = async (div, url) => {
@@ -87,4 +88,3 @@
     {{end}}-->
     
 <!-- Content appended here -->
-
